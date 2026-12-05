@@ -60,10 +60,34 @@
       <div class="stat"><span class="stat-icon">◷</span><small>Absensi hari ini</small><strong>${today?.check_in?'Masuk':'Belum'}</strong><small>${today?.check_out?'Sudah pulang':'Aktivitas kerja'}</small></div>
     </div>
     <div class="grid profile-layout">
-      <section class="profile-card profile-main">
-        <img class="profile-photo" src="${admin.avatar_url?esc(admin.avatar_url):'https://placehold.co/200x200/fde8e2/ee4d2d?text=Admin'}" alt="Foto admin">
-        <h2>${esc(admin.full_name)}</h2><p class="muted">Administrator Shopee Hub</p><span class="status">● ${esc(admin.status||'Aktif')}</span>
-      </section>
+
+<section class="profile-card profile-main">
+  <img
+    class="profile-photo"
+    id="adminPhoto"
+    src="${admin.avatar_url ? esc(admin.avatar_url) : 'https://placehold.co/200x200/fde8e2/ee4d2d?text=Admin'}"
+    alt="Foto admin"
+  >
+
+  <h2>${esc(admin.full_name)}</h2>
+  <p class="muted">Administrator Shopee Hub</p>
+
+  <span class="status">● ${esc(admin.status || 'Aktif')}</span>
+
+  <div class="photo-upload">
+    <label for="adminPhotoInput" class="photo-upload-btn">
+      📷 Ganti Foto Admin
+    </label>
+    <input
+      type="file"
+      id="adminPhotoInput"
+      accept="image/jpeg,image/png,image/webp"
+      hidden
+    >
+    <small class="muted">JPG, PNG, atau WEBP. Maksimal 3 MB.</small>
+  </div>
+</section>
+
       <section class="panel"><h2>Informasi Admin</h2><div class="profile-details">
         ${detail('NIM',admin.nim)}${detail('Nama Admin',admin.full_name)}${detail('Umur',admin.age?admin.age+' tahun':'-')}${detail('Agama',admin.religion||'-')}${detail('Status Admin',admin.status||'Aktif')}${detail('Alamat Admin',admin.address||'-')}
       </div></section>
@@ -105,6 +129,57 @@
     return pageHead('Jumlah Pembeli','Pelanggan unik yang memiliki pesanan diproses, dikirim, atau selesai')+`<section class="panel"><small>Total pembeli</small><h1 style="font-size:42px;color:var(--orange)">${bought.size}</h1><p class="muted">Dari ${customers.length} pelanggan terdaftar dan ${orders.length} seluruh pesanan.</p></section><h2>Daftar Pembeli</h2><div class="table-wrap"><table><thead><tr><th>Nama Pelanggan</th><th>Email</th><th>Jumlah Pesanan</th></tr></thead><tbody>${customers.filter(c=>bought.has(c.id)).map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.email||'-')}</td><td>${orders.filter(o=>o.customer_id===c.id&&!['menunggu','dibatalkan'].includes(o.status)).length}</td></tr>`).join('')||'<tr><td colspan="3">Belum ada pembeli yang melakukan transaksi.</td></tr>'}</tbody></table></div>`;
   }
   function bindPage(){
+    if(page === 'home'){
+      const photoInput = $('adminPhotoInput');
+
+      photoInput?.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if(!file) return;
+
+        try {
+          if(file.size > 3 * 1024 * 1024){
+            throw Error('Ukuran foto maksimal 3 MB.');
+          }
+
+          if(!['image/jpeg','image/png','image/webp'].includes(file.type)){
+            throw Error('Gunakan foto JPG, PNG, atau WEBP.');
+          }
+
+          const ext = file.name.split('.').pop().toLowerCase();
+          const path = `admin-photos/${admin.id}/${crypto.randomUUID()}.${ext}`;
+
+          // Upload foto ke Supabase Storage
+          const upload = await db.storage
+            .from('product-images')
+            .upload(path, file, {upsert:false});
+
+          if(upload.error) throw upload.error;
+
+          // Ambil alamat foto
+          const photoUrl = db.storage
+            .from('product-images')
+            .getPublicUrl(path).data.publicUrl;
+
+          // Simpan alamat foto ke profil admin
+          const update = await db
+            .from('admin_profiles')
+            .update({avatar_url: photoUrl})
+            .eq('id', admin.id);
+
+          if(update.error) throw update.error;
+
+          // Perbarui data foto pada halaman
+          admin.avatar_url = photoUrl;
+          render();
+
+          toast('Foto admin berhasil diperbarui.');
+
+        } catch(err) {
+          showError(err);
+        }
+      });
+    }
+
     if(page==='attendance'){
       $('checkInBtn')?.addEventListener('click',()=>attendanceAction('check_in').catch(showError));
       $('checkOutBtn')?.addEventListener('click',()=>attendanceAction('check_out').catch(showError));
